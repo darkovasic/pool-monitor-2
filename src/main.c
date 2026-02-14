@@ -7,12 +7,16 @@
  * -> block until IP_EVENT_PPP_GOT_IP or timeout -> test HTTP GET
  */
 
+#include <time.h>
+#include <stdio.h>
+#include <string.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "sdkconfig.h"
 #include "esp_netif.h"
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_netif_sntp.h"
 #if CONFIG_HTTP_TEST_ON_PPP_CONNECT
 #include "esp_http_client.h"
 #endif
@@ -92,9 +96,33 @@ void app_main(void)
         ESP_LOGE(TAG, "sim800l_modem_init failed: %s", esp_err_to_name(err));
         return;
     }
-    ESP_LOGI(TAG, "SIM800L modem initialized, starting PPP");
+    ESP_LOGI(TAG, "SIM800L modem initialized");
 
-    /* Start PPP: waits for GPRS registration, then switches modem to data mode */
+    /* Print battery as soon as available */
+    int voltage_mv, bcs, bcl;
+    if (sim800l_modem_get_battery_status(&voltage_mv, &bcs, &bcl) == ESP_OK) {
+        ESP_LOGI(TAG, "Battery: %d mV, charge=%d, level=%d%%", voltage_mv, bcs, bcl);
+    } else {
+        ESP_LOGW(TAG, "Battery status read failed");
+    }
+
+    /* Retry NITZ for up to 15s (no data usage). Separate from GPRS. */
+    struct tm nitz_dt;
+    bool nitz_ok = sim800l_modem_retry_nitz(&nitz_dt, CONFIG_SIM800L_MODEM_NITZ_RETRY_SEC);
+    if (nitz_ok) {
+        char buf[32];
+        strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &nitz_dt);
+        ESP_LOGI(TAG, "Modem RTC (NITZ): %s", buf);
+    }
+
+    /* Wait for GPRS (needed for PPP), then start PPP */
+    err = sim800l_modem_wait_network_registration();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "sim800l_modem_wait_network_registration failed: %s", esp_err_to_name(err));
+        return;
+    }
+
+    /* Start PPP (GPRS registered, switch to data mode) */
     err = sim800l_modem_start_ppp();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "sim800l_modem_start_ppp failed: %s", esp_err_to_name(err));
@@ -110,6 +138,34 @@ void app_main(void)
 
     if (bits & PPP_CONNECTED_BIT) {
         ESP_LOGI(TAG, "PPP connected, cellular data ready");
+#if CONFIG_SNTP_SYNC_ON_PPP_CONNECT
+        /* SNTP fallback only when NITZ failed (saves cellular data) */
+        if (!nitz_ok) {
+            esp_sntp_config_t sntp_cfg = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+            if (esp_netif_sntp_init(&sntp_cfg) == ESP_OK) {
+                int retry = 0;
+                while (esp_netif_sntp_sync_wait(pdMS_TO_TICKS(2000)) != ESP_OK && ++retry < 15) {
+                    ESP_LOGI(TAG, "SNTP sync wait... (%d/15)", retry);
+                }
+                if (retry < 15) {
+                    time_t now;
+                    struct tm ti;
+                    time(&now);
+                    localtime_r(&now, &ti);
+                    char buf[32];
+                    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%S", &ti);
+                    ESP_LOGI(TAG, "Network time (SNTP): %s", buf);
+                } else {
+                    ESP_LOGW(TAG, "SNTP sync timeout");
+                }
+                esp_netif_sntp_deinit();
+            } else {
+                ESP_LOGW(TAG, "SNTP init failed");
+            }
+        } else {
+            ESP_LOGI(TAG, "SNTP skipped (NITZ already set, saving data)");
+        }
+#endif
 #if CONFIG_HTTP_TEST_ON_PPP_CONNECT
         do_http_test();
 #endif

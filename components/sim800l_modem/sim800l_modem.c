@@ -15,14 +15,17 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <time.h>
 #include "sdkconfig.h"
 
 static const char *TAG = "sim800l_modem";
 
 static esp_modem_dce_t *s_dce = NULL;
 static esp_netif_t *s_netif = NULL;
+static bool s_network_registered = false;
 
 /**
  * Initialize SIM800L modem: create UART DTE, DCE, PPP netif, and verify modem responds.
@@ -97,6 +100,13 @@ esp_err_t sim800l_modem_init(void)
         s_netif = NULL;
         return err;
     }
+    /* Enable NITZ: modem will sync RTC from network when registered */
+    {
+        char out[16];
+        if (esp_modem_at(s_dce, "AT+CLTS=1", out, 1000) != ESP_OK) {
+            ESP_LOGW(TAG, "AT+CLTS=1 failed (NITZ may not be supported by carrier)");
+        }
+    }
     return ESP_OK;
 }
 
@@ -115,6 +125,8 @@ esp_netif_t *sim800l_modem_get_netif(void)
 /* AT+CGREG response <stat> values: 1=home network, 5=roaming. 0,2,3,4 = not registered. */
 #define CGREG_REGISTERED_HOME   1
 #define CGREG_REGISTERED_ROAM   5
+
+static esp_err_t get_datetime_impl(struct tm *out);  /* forward decl */
 
 /**
  * Query GPRS registration state via AT+CGREG? (SIM800L uses CGREG for packet data).
@@ -142,8 +154,15 @@ static esp_err_t get_gprs_registration_state(int *out_state)
 }
 
 /**
+ * Check if struct tm has a plausible (non-default) year. 2004 is modem default when no NITZ.
+ */
+static bool is_datetime_valid(const struct tm *t)
+{
+    return t->tm_year >= (2020 - 1900) && t->tm_year <= (2030 - 1900);
+}
+
+/**
  * Poll AT+CGREG until modem reports GPRS registered (home or roaming) or timeout.
- * AT ready does not mean network registered; PPP will fail if we start too early.
  */
 static esp_err_t wait_for_network_registration(void)
 {
@@ -161,6 +180,7 @@ static esp_err_t wait_for_network_registration(void)
             ESP_LOGI(TAG, "GPRS registered (state=%d %s) after %lu s", state,
                      state == CGREG_REGISTERED_ROAM ? "roaming" : "home",
                      (unsigned long)(elapsed / 1000));
+            s_network_registered = true;
             return ESP_OK;
         }
         if (err != ESP_OK) {
@@ -175,8 +195,48 @@ static esp_err_t wait_for_network_registration(void)
     return ESP_ERR_TIMEOUT;
 }
 
+esp_err_t sim800l_modem_wait_network_registration(void)
+{
+    if (s_dce == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return wait_for_network_registration();
+}
+
+#define NITZ_POLL_INTERVAL_MS  2000
+
 /**
- * Start PPP: wait for GPRS registration, then switch modem to data mode.
+ * Retry reading modem RTC (AT+CCLK) for up to timeout_sec. NITZ comes from
+ * carrier (no internet/data). Non-blocking (vTaskDelay between polls).
+ *
+ * @param[out] out         Filled with modem RTC when valid
+ * @param[in]  timeout_sec Max seconds to retry
+ * @return true if valid NITZ received, false on timeout (use SNTP fallback)
+ */
+bool sim800l_modem_retry_nitz(struct tm *out, uint32_t timeout_sec)
+{
+    if (s_dce == NULL || out == NULL || timeout_sec == 0) {
+        return false;
+    }
+    uint32_t elapsed = 0;
+    ESP_LOGI(TAG, "retrying NITZ (AT+CCLK) for up to %lu s (no data usage)", (unsigned long)timeout_sec);
+
+    while (elapsed < timeout_sec * 1000U) {
+        struct tm dt;
+        if (get_datetime_impl(&dt) == ESP_OK && is_datetime_valid(&dt)) {
+            *out = dt;
+            ESP_LOGI(TAG, "NITZ received after %lu s", (unsigned long)(elapsed / 1000));
+            return true;
+        }
+        vTaskDelay(pdMS_TO_TICKS(NITZ_POLL_INTERVAL_MS));
+        elapsed += NITZ_POLL_INTERVAL_MS;
+    }
+    ESP_LOGW(TAG, "NITZ timeout after %lu s, SNTP fallback will use data", (unsigned long)timeout_sec);
+    return false;
+}
+
+/**
+ * Start PPP: wait for GPRS registration (or use cached state), then switch modem to data mode.
  * Register for IP_EVENT_PPP_GOT_IP before calling to know when connected.
  */
 esp_err_t sim800l_modem_start_ppp(void)
@@ -184,11 +244,15 @@ esp_err_t sim800l_modem_start_ppp(void)
     if (s_dce == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    /* Must be registered on GPRS network before starting PPP */
-    esp_err_t err = wait_for_network_registration();
-    if (err != ESP_OK) {
-        return err;
+    /* Wait for GPRS registration unless already done via sim800l_modem_wait_network_registration */
+    if (!s_network_registered) {
+        esp_err_t err = wait_for_network_registration();
+        if (err != ESP_OK) {
+            return err;
+        }
+        s_network_registered = true;
     }
+    s_network_registered = false;
     /* Switch to PPP data mode; modem will GPRS attach and dial */
     return esp_modem_set_mode(s_dce, ESP_MODEM_MODE_DATA);
 }
@@ -200,4 +264,60 @@ esp_err_t sim800l_modem_stop_ppp(void)
         return ESP_ERR_INVALID_STATE;
     }
     return esp_modem_set_mode(s_dce, ESP_MODEM_MODE_COMMAND);
+}
+
+/**
+ * Get battery status (voltage, charge status, battery level).
+ * Uses esp_modem's AT+CBC implementation.
+ */
+esp_err_t sim800l_modem_get_battery_status(int *voltage_mv, int *bcs, int *bcl)
+{
+    if (s_dce == NULL || voltage_mv == NULL || bcs == NULL || bcl == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return esp_modem_get_battery_status(s_dce, voltage_mv, bcs, bcl);
+}
+
+/**
+ * Parse +CCLK: "YY/MM/DD,HH:MM:SS±ZZ" into struct tm.
+ * Format: YY=year 00-99, MM=01-12, DD=01-31, HH:MM:SS, ±ZZ=timezone offset.
+ */
+static esp_err_t get_datetime_impl(struct tm *out)
+{
+    char out_buf[128];
+    esp_err_t err = esp_modem_at(s_dce, "AT+CCLK?", out_buf, 3000);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const char *p = strstr(out_buf, "+CCLK:");
+    if (p == NULL) {
+        return ESP_FAIL;
+    }
+    p = strchr(p, '"');
+    if (p == NULL) {
+        return ESP_FAIL;
+    }
+    p++;
+    int yy, mm, dd, hh, min, sec;
+    if (sscanf(p, "%2d/%2d/%2d,%2d:%2d:%2d", &yy, &mm, &dd, &hh, &min, &sec) < 6) {
+        return ESP_FAIL;
+    }
+    memset(out, 0, sizeof(*out));
+    /* tm_year = years since 1900; YY 00-69 -> 2000s, 70-99 -> 1970s */
+    out->tm_year = yy + (yy >= 70 ? 0 : 100);
+    out->tm_mon = mm - 1;
+    out->tm_mday = dd;
+    out->tm_hour = hh;
+    out->tm_min = min;
+    out->tm_sec = sec;
+    out->tm_isdst = -1;
+    return ESP_OK;
+}
+
+esp_err_t sim800l_modem_get_datetime(struct tm *out)
+{
+    if (s_dce == NULL || out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return get_datetime_impl(out);
 }

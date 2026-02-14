@@ -55,6 +55,15 @@ config SIM800L_MODEM_NETWORK_POLL_INTERVAL_MS
     help
         Delay between AT+CGREG? polls while waiting for network registration.
 
+config SIM800L_MODEM_NITZ_RETRY_SEC
+    int "Seconds to retry NITZ (modem RTC) before SNTP fallback"
+    default 15
+    range 0 60
+    help
+        While waiting for GPRS, retry reading AT+CCLK for up to this long.
+        NITZ comes from the cellular network. Runs in parallel with GPRS wait
+        (non-blocking). Set to 0 to skip NITZ and rely on SNTP only.
+
 endmenu
 
 menu "Application"
@@ -65,5 +74,12 @@ config HTTP_TEST_ON_PPP_CONNECT
     help
         When enabled, perform a GET to example.com after PPP connects to verify
         end-to-end cellular connectivity. Disable for normal operation.
+
+config SNTP_SYNC_ON_PPP_CONNECT
+    bool "Sync time via SNTP when PPP connects"
+    default y
+    help
+        When enabled, sync ESP32 system time from NTP servers once PPP has IP.
+        Use when modem RTC (NITZ) is wrong; SNTP over cellular data gives correct time.
 
 endmenu

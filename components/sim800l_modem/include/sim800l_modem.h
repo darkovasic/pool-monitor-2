@@ -12,6 +12,8 @@
 #ifndef SIM800L_MODEM_H
 #define SIM800L_MODEM_H
 
+#include <stdbool.h>
+#include <time.h>
 #include "esp_err.h"
 #include "esp_modem_api.h"
 #include "esp_netif.h"
@@ -52,10 +54,32 @@ esp_modem_dce_t *sim800l_modem_get_dce(void);
 esp_netif_t *sim800l_modem_get_netif(void);
 
 /**
+ * @brief Wait for GPRS registration (home or roaming).
+ *
+ * Required before start_ppp(); PPP needs GPRS (CGREG). Not required for
+ * reading modem RTC (AT+CCLK); NITZ comes from network (CREG), not GPRS.
+ *
+ * @return ESP_OK when registered, ESP_ERR_TIMEOUT otherwise
+ */
+esp_err_t sim800l_modem_wait_network_registration(void);
+
+/**
+ * @brief Retry reading modem RTC (NITZ) for up to timeout_sec.
+ *
+ * NITZ comes from carrier (no internet/data). Run before PPP. If this returns
+ * false, use SNTP after PPP as fallback (SNTP uses cellular data).
+ *
+ * @param[out] out         Filled with modem RTC when valid
+ * @param[in]  timeout_sec Max seconds to retry
+ * @return true if valid NITZ received, false on timeout
+ */
+bool sim800l_modem_retry_nitz(struct tm *out, uint32_t timeout_sec);
+
+/**
  * @brief Start PPP (put modem in data mode and dial).
  *
- * First polls AT+CGREG until GPRS is registered (home or roaming), then
- * switches to data mode. Register for IP_EVENT_PPP_GOT_IP before calling.
+ * Waits for GPRS registration if not already done via wait_network_registration,
+ * then switches to data mode. Register for IP_EVENT_PPP_GOT_IP before calling.
  *
  * @return ESP_OK on success, ESP_ERR_TIMEOUT if GPRS registration times out
  */
@@ -67,6 +91,29 @@ esp_err_t sim800l_modem_start_ppp(void);
  * @return ESP_OK on success
  */
 esp_err_t sim800l_modem_stop_ppp(void);
+
+/**
+ * @brief Get battery status (voltage, charge status, battery level).
+ *
+ * Uses AT+CBC via esp_modem. Call only when modem is in command mode.
+ *
+ * @param[out] voltage_mv  Voltage in millivolts
+ * @param[out] bcs         Charge status: -1=NA, 0=not charging, 1=charging, 2=charging done
+ * @param[out] bcl         Battery level 1-100%, or -1 if NA
+ * @return ESP_OK on success
+ */
+esp_err_t sim800l_modem_get_battery_status(int *voltage_mv, int *bcs, int *bcl);
+
+/**
+ * @brief Get modem RTC date/time from AT+CCLK.
+ *
+ * Time is valid only after network registration and NITZ sync (if supported).
+ * Use mktime() to convert to time_t if needed.
+ *
+ * @param[out] out  struct tm filled with date/time (timezone not applied)
+ * @return ESP_OK on success
+ */
+esp_err_t sim800l_modem_get_datetime(struct tm *out);
 
 #ifdef __cplusplus
 }
