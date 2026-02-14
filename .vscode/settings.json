@@ -1,0 +1,4 @@
+{
+    "C_Cpp.default.compileCommands": "${workspaceFolder}/.pio/build/esp32doit-devkit-v1/compile_commands.json",
+    "C_Cpp.intelliSenseEngine": "default"
+}

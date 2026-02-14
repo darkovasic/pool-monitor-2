@@ -7,3 +7,6 @@
 .clangd
 compile_commands.json
 .cache
+
+# ESP-IDF component manager (re-fetched from dependencies.lock on build)
+managed_components

@@ -1,0 +1,27 @@
+menu "SIM800L modem"
+
+config SIM800L_MODEM_UART_TX_PIN
+    int "UART TX GPIO"
+    default 17
+    help
+        GPIO number for UART TX (connect to modem RX).
+
+config SIM800L_MODEM_UART_RX_PIN
+    int "UART RX GPIO"
+    default 16
+    help
+        GPIO number for UART RX (connect to modem TX).
+
+config SIM800L_MODEM_UART_BAUD
+    int "UART baud rate"
+    default 115200
+    help
+        Baud rate for modem UART (9600 or 115200 for SIM800L).
+
+config SIM800L_MODEM_PPP_APN
+    string "PPP APN"
+    default "vipnet"
+    help
+        Access Point Name for PPP data connection.
+
+endmenu
