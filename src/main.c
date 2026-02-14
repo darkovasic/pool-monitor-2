@@ -82,6 +82,12 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
 
+    /* Set timezone for localtime() (SNTP returns UTC) */
+    if (strlen(CONFIG_APP_TIMEZONE) > 0) {
+        setenv("TZ", CONFIG_APP_TIMEZONE, 1);
+        tzset();
+    }
+
     s_event_group = xEventGroupCreate();  /* Used to wait for PPP_GOT_IP */
     if (s_event_group == NULL) {
         ESP_LOGE(TAG, "failed to create event group");

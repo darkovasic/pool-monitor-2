@@ -82,4 +82,14 @@ config SNTP_SYNC_ON_PPP_CONNECT
         When enabled, sync ESP32 system time from NTP servers once PPP has IP.
         Use when modem RTC (NITZ) is wrong; SNTP over cellular data gives correct time.
 
+config APP_TIMEZONE
+    string "Timezone for localtime (POSIX TZ)"
+    default "CET-1CEST,M3.5.0/2,M10.5.0/3"
+    help
+        POSIX timezone string for localtime() after SNTP. Examples:
+        CET: "CET-1CEST,M3.5.0/2,M10.5.0/3"
+        UTC: ""
+        EST: "EST5EDT,M3.2.0/2,M11.1.0"
+        Leave empty for UTC.
+
 endmenu
