@@ -4,14 +4,18 @@
  *
  * Flow: init netif/event loop -> init modem (retry AT until ready)
  * -> register IP event handler -> start PPP (waits for GPRS registration)
- * -> block until IP_EVENT_PPP_GOT_IP or timeout
+ * -> block until IP_EVENT_PPP_GOT_IP or timeout -> test HTTP GET
  */
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include "sdkconfig.h"
 #include "esp_netif.h"
 #include "esp_event.h"
 #include "esp_log.h"
+#if CONFIG_HTTP_TEST_ON_PPP_CONNECT
+#include "esp_http_client.h"
+#endif
 #include "sim800l_modem.h"
 
 static const char *TAG = "main";
@@ -20,6 +24,38 @@ static const char *TAG = "main";
 #define PPP_LOST_IP_BIT    BIT1
 
 static EventGroupHandle_t s_event_group;
+
+#if CONFIG_HTTP_TEST_ON_PPP_CONNECT
+#define HTTP_TEST_URL         "http://example.com"
+#define HTTP_TEST_TIMEOUT_MS  15000
+
+/** Perform a simple HTTP GET to verify end-to-end cellular connectivity. */
+static void do_http_test(void)
+{
+    esp_http_client_config_t config = {
+        .url = HTTP_TEST_URL,
+        .timeout_ms = HTTP_TEST_TIMEOUT_MS,
+    };
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    if (client == NULL) {
+        ESP_LOGE(TAG, "HTTP client init failed");
+        return;
+    }
+
+    esp_err_t err = esp_http_client_perform(client);
+    int status = esp_http_client_get_status_code(client);
+    int content_len = esp_http_client_get_content_length(client);
+    esp_http_client_cleanup(client);
+
+    if (err == ESP_OK && status == 200) {
+        ESP_LOGI(TAG, "HTTP test OK: %s -> status %d, content-length %d",
+                 HTTP_TEST_URL, status, content_len);
+    } else {
+        ESP_LOGW(TAG, "HTTP test failed: err=%s, status=%d",
+                 esp_err_to_name(err), status);
+    }
+}
+#endif /* CONFIG_HTTP_TEST_ON_PPP_CONNECT */
 
 /** Handle IP events: set event bits when PPP gets or loses IP. */
 static void on_ip_event(void *arg, esp_event_base_t event_base,
@@ -74,6 +110,9 @@ void app_main(void)
 
     if (bits & PPP_CONNECTED_BIT) {
         ESP_LOGI(TAG, "PPP connected, cellular data ready");
+#if CONFIG_HTTP_TEST_ON_PPP_CONNECT
+        do_http_test();
+#endif
     } else {
         ESP_LOGW(TAG, "PPP connection timeout or failed");
         sim800l_modem_stop_ppp();  /* Return modem to command mode */

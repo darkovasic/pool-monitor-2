@@ -56,3 +56,14 @@ config SIM800L_MODEM_NETWORK_POLL_INTERVAL_MS
         Delay between AT+CGREG? polls while waiting for network registration.
 
 endmenu
+
+menu "Application"
+
+config HTTP_TEST_ON_PPP_CONNECT
+    bool "Run HTTP connectivity test on PPP connect"
+    default n
+    help
+        When enabled, perform a GET to example.com after PPP connects to verify
+        end-to-end cellular connectivity. Disable for normal operation.
+
+endmenu

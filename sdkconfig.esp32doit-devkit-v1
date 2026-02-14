@@ -1710,6 +1710,12 @@ CONFIG_SIM800L_MODEM_NETWORK_POLL_INTERVAL_MS=3000
 # end of SIM800L modem
 
 #
+# Application
+#
+# CONFIG_HTTP_TEST_ON_PPP_CONNECT is not set
+# end of Application
+
+#
 # esp-modem
 #
 CONFIG_ESP_MODEM_CMUX_DEFRAGMENT_PAYLOAD=y
