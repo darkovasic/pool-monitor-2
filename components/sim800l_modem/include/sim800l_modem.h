@@ -2,8 +2,11 @@
  * @file sim800l_modem.h
  * @brief SIM800L modem module API
  *
- * Uses esp_modem with UART2 (GPIO16 RX, GPIO17 TX). Provides init and DCE handle
+ * Uses esp_modem with UART2 (pins from Kconfig). Provides init and DCE handle
  * for AT commands and PPP data mode.
+ *
+ * Init retries AT sync until modem responds (configurable timeout). start_ppp()
+ * waits for GPRS registration (AT+CGREG) before switching to data mode.
  */
 
 #ifndef SIM800L_MODEM_H
@@ -51,10 +54,10 @@ esp_netif_t *sim800l_modem_get_netif(void);
 /**
  * @brief Start PPP (put modem in data mode and dial).
  *
- * Switches modem to data mode, triggering GPRS attach and PPP negotiation.
- * Register for IP_EVENT_PPP_GOT_IP before calling to know when connected.
+ * First polls AT+CGREG until GPRS is registered (home or roaming), then
+ * switches to data mode. Register for IP_EVENT_PPP_GOT_IP before calling.
  *
- * @return ESP_OK on success
+ * @return ESP_OK on success, ESP_ERR_TIMEOUT if GPRS registration times out
  */
 esp_err_t sim800l_modem_start_ppp(void);
 
