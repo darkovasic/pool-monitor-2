@@ -11,6 +11,7 @@
 
 #include "esp_err.h"
 #include "esp_modem_api.h"
+#include "esp_netif.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -36,6 +37,33 @@ esp_err_t sim800l_modem_init(void);
  * @return DCE pointer, or NULL if not initialized
  */
 esp_modem_dce_t *sim800l_modem_get_dce(void);
+
+/**
+ * @brief Get the PPP netif handle for IP events and PPP configuration.
+ *
+ * Valid after sim800l_modem_init() returns ESP_OK. Use to register for
+ * IP_EVENT_PPP_GOT_IP / IP_EVENT_PPP_LOST_IP or to configure PPP params.
+ *
+ * @return PPP netif pointer, or NULL if not initialized
+ */
+esp_netif_t *sim800l_modem_get_netif(void);
+
+/**
+ * @brief Start PPP (put modem in data mode and dial).
+ *
+ * Switches modem to data mode, triggering GPRS attach and PPP negotiation.
+ * Register for IP_EVENT_PPP_GOT_IP before calling to know when connected.
+ *
+ * @return ESP_OK on success
+ */
+esp_err_t sim800l_modem_start_ppp(void);
+
+/**
+ * @brief Stop PPP (put modem back in command mode).
+ *
+ * @return ESP_OK on success
+ */
+esp_err_t sim800l_modem_stop_ppp(void);
 
 #ifdef __cplusplus
 }

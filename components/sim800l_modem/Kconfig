@@ -24,4 +24,35 @@ config SIM800L_MODEM_PPP_APN
     help
         Access Point Name for PPP data connection.
 
+config SIM800L_MODEM_INIT_RETRY_SEC
+    int "Max seconds to wait for modem ready"
+    default 60
+    range 5 300
+    help
+        On init, the MCU retries AT sync until the modem responds or this timeout
+        expires. Increase if the modem boots slowly (e.g., weak power supply).
+
+config SIM800L_MODEM_INIT_RETRY_INTERVAL_MS
+    int "Retry interval (ms)"
+    default 2000
+    range 500 10000
+    help
+        Delay between AT sync retries while waiting for modem to become ready.
+
+config SIM800L_MODEM_NETWORK_WAIT_SEC
+    int "Max seconds to wait for network registration"
+    default 120
+    range 10 600
+    help
+        Before starting PPP, poll CREG/CGREG until modem is registered on the
+        cellular network (home or roaming), or this timeout. Increase if signal
+        is weak or modem needs more time to register.
+
+config SIM800L_MODEM_NETWORK_POLL_INTERVAL_MS
+    int "Network registration poll interval (ms)"
+    default 3000
+    range 1000 30000
+    help
+        Delay between AT+CGREG? polls while waiting for network registration.
+
 endmenu
