@@ -93,6 +93,16 @@ esp_err_t sim800l_modem_start_ppp(void);
 esp_err_t sim800l_modem_stop_ppp(void);
 
 /**
+ * @brief Power down modem (AT+CPOWD=1).
+ *
+ * Stops PPP first if in data mode. Modem will power off; DCE/netif become
+ * invalid. Call before deep sleep to save power.
+ *
+ * @return ESP_OK on success
+ */
+esp_err_t sim800l_modem_power_down(void);
+
+/**
  * @brief Get battery status (voltage, charge status, battery level).
  *
  * Uses AT+CBC via esp_modem. Call only when modem is in command mode.

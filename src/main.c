@@ -17,6 +17,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif_sntp.h"
+#include "esp_sleep.h"
 #if CONFIG_HTTP_TEST_ON_PPP_CONNECT
 #include "esp_http_client.h"
 #endif
@@ -179,4 +180,12 @@ void app_main(void)
         ESP_LOGW(TAG, "PPP connection timeout or failed");
         sim800l_modem_stop_ppp();  /* Return modem to command mode */
     }
+
+#if CONFIG_APP_DEEP_SLEEP_AFTER_MAIN_SEC > 0
+    /* Power down modem and deep sleep for configured duration */
+    sim800l_modem_power_down();
+    ESP_LOGI(TAG, "Entering deep sleep for %d s", CONFIG_APP_DEEP_SLEEP_AFTER_MAIN_SEC);
+    esp_sleep_enable_timer_wakeup((uint64_t)CONFIG_APP_DEEP_SLEEP_AFTER_MAIN_SEC * 1000000);
+    esp_deep_sleep_start();
+#endif
 }

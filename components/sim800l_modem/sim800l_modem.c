@@ -266,6 +266,23 @@ esp_err_t sim800l_modem_stop_ppp(void)
     return esp_modem_set_mode(s_dce, ESP_MODEM_MODE_COMMAND);
 }
 
+/** Power down modem (AT+CPOWD=1). Call stop_ppp first if in data mode. */
+esp_err_t sim800l_modem_power_down(void)
+{
+    if (s_dce == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    sim800l_modem_stop_ppp();  /* Ensure command mode before CPOWD */
+    char out[32];
+    esp_err_t err = esp_modem_at(s_dce, "AT+CPOWD=1", out, 5000);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "modem powered down");
+    } else {
+        ESP_LOGW(TAG, "AT+CPOWD=1 failed: %s", esp_err_to_name(err));
+    }
+    return err;
+}
+
 /**
  * Get battery status (voltage, charge status, battery level).
  * Uses esp_modem's AT+CBC implementation.

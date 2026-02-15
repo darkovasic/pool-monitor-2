@@ -92,4 +92,12 @@ config APP_TIMEZONE
         EST: "EST5EDT,M3.2.0/2,M11.1.0"
         Leave empty for UTC.
 
+config APP_DEEP_SLEEP_AFTER_MAIN_SEC
+    int "Seconds to deep sleep after app_main (0=disabled)"
+    default 86400
+    range 0 86400
+    help
+        After app_main completes, power down modem and put ESP32 into deep
+        sleep for this many seconds. Wake from RTC timer. Set 0 to disable.
+
 endmenu
